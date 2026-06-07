@@ -3,6 +3,7 @@ import { PRESET_JOBS } from '../data/presets';
 import { InterviewSetup } from '../types';
 import { Briefcase, Key, Compass, Volume2, Mic, Sparkles, Loader2 } from 'lucide-react';
 import { motion } from 'motion/react';
+import { hasClientApiKey, saveClientApiKey, clearClientApiKey } from '../lib/geminiFallback';
 
 interface SetupScreenProps {
   onStart: (setup: InterviewSetup) => void;
@@ -15,6 +16,13 @@ export default function SetupScreen({ onStart, isLoading }: SetupScreenProps) {
   const [focusArea, setFocusArea] = useState(PRESET_JOBS[0].focusArea);
   const [experienceLevel, setExperienceLevel] = useState<'Junior' | 'Mid-Level' | 'Senior'>('Mid-Level');
   const [voiceModeEnabled, setVoiceModeEnabled] = useState(true);
+
+  // Fallback direct configuration key state
+  const [apiKey, setApiKey] = useState(() => localStorage.getItem('_intervai_user_api_key') || '');
+  const [isKeyConfigOpen, setIsKeyConfigOpen] = useState(() => {
+    // Open by default if they have a key or if a backend block might have occurred
+    return localStorage.getItem('_intervai_user_api_key') !== null || window.location.hostname.includes('workers.dev') || window.location.hostname.includes('pages.dev');
+  });
 
   const applyPreset = (preset: typeof PRESET_JOBS[0]) => {
     setJobTitle(preset.title);
@@ -82,6 +90,85 @@ export default function SetupScreen({ onStart, isLoading }: SetupScreenProps) {
             );
           })}
         </div>
+      </div>
+
+      {/* Cloudflare Pages Static Hosting Deployment Config */}
+      <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 mb-8 text-slate-800 shadow-sm relative overflow-hidden">
+        <div className="absolute right-0 top-0 bg-amber-100 text-amber-800 px-3.5 py-1 rounded-bl-xl text-[10px] font-bold uppercase tracking-wider font-mono">
+          Deployment Config
+        </div>
+        <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
+          <div className="flex gap-3">
+            <div className="p-2.5 bg-amber-500 text-white rounded-xl shrink-0 h-fit">
+              <Key className="w-5 h-5 text-white" />
+            </div>
+            <div>
+              <h4 className="font-bold font-display text-base text-slate-900 leading-snug">
+                Running into Cloudflare Deployment Errors?
+              </h4>
+              <p className="text-xs text-slate-600 mt-1.5 max-w-2xl leading-relaxed">
+                Because Cloudflare Pages hosts apps as pure static assets, the custom Express server file (<code>server.ts</code>) is ignored. 
+                Providing your browser with a localized Google Gemini API Key bypasses the server completely!
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            id="toggle-deployment-controls-btn"
+            onClick={() => setIsKeyConfigOpen(!isKeyConfigOpen)}
+            className="text-xs font-bold text-amber-800 hover:text-amber-950 underline px-3 py-1.5 bg-amber-100/60 rounded-lg hover:bg-amber-100 shrink-0 h-fit cursor-pointer text-center md:text-right"
+          >
+            {isKeyConfigOpen ? 'Hide API Settings' : 'Configure API Key'}
+          </button>
+        </div>
+
+        {isKeyConfigOpen && (
+          <div className="mt-5 pt-4 border-t border-amber-200/50 flex flex-col md:flex-row gap-4 items-end">
+            <div className="flex-1 w-full">
+              <label htmlFor="client-api-key-input" className="block text-[10px] font-bold text-slate-600 mb-1.5 uppercase font-mono tracking-wider">
+                Personal Google Gemini API Key
+              </label>
+              <input
+                id="client-api-key-input"
+                type="password"
+                value={apiKey}
+                onChange={(e) => {
+                  setApiKey(e.target.value);
+                  saveClientApiKey(e.target.value);
+                }}
+                placeholder="Paste AI Studio key (starts with AIzaSy...)"
+                className="w-full px-4 py-2.5 text-xs rounded-xl border border-slate-200 focus:border-emerald-500 focus:outline-none bg-white font-mono shadow-inner"
+              />
+            </div>
+            <div className="flex gap-2 w-full md:w-auto">
+              <button
+                type="button"
+                id="save-fallback-key-btn"
+                onClick={() => {
+                  saveClientApiKey(apiKey);
+                  alert("API Key saved successfully! The app is now fully armed for direct client-side generation on Cloudflare.");
+                }}
+                className="flex-1 md:flex-initial px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl transition-colors cursor-pointer text-center"
+              >
+                Save Key
+              </button>
+              {apiKey && (
+                <button
+                  type="button"
+                  id="clear-fallback-key-btn"
+                  onClick={() => {
+                    setApiKey('');
+                    clearClientApiKey();
+                    alert("Custom API Key cleared.");
+                  }}
+                  className="px-4 py-2.5 border border-slate-200 text-slate-600 hover:text-slate-800 hover:bg-slate-50 font-semibold text-xs rounded-xl transition-colors cursor-pointer"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Main Setup Form */}

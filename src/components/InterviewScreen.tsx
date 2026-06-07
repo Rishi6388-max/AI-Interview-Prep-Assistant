@@ -3,6 +3,7 @@ import { Question, QuestionEvaluation, InterviewSetup } from '../types';
 import { Volume2, VolumeX, Mic, MicOff, AlertCircle, ArrowRight, HelpCircle, Star, ThumbsUp, HelpCircle as HelpIcon, ChevronRight, CheckCircle2, RotateCcw, Award } from 'lucide-react';
 import AudioVisualizer from './AudioVisualizer';
 import { motion, AnimatePresence } from 'motion/react';
+import { hasClientApiKey, clientEvaluateAnswer } from '../lib/geminiFallback';
 
 interface InterviewScreenProps {
   setup: InterviewSetup;
@@ -171,21 +172,35 @@ export default function InterviewScreen({ setup, questions, onFinish, onRestart 
     setEvaluation(null);
 
     try {
-      const response = await fetch('/api/interview/evaluate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      let dataObj;
+      if (hasClientApiKey()) {
+        dataObj = await clientEvaluateAnswer({
           jobDescription: setup.jobDescription,
           questionObj: currentQuestion,
           userAnswer: answerText.trim()
-        })
-      });
+        });
+      } else {
+        const response = await fetch('/api/interview/evaluate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            jobDescription: setup.jobDescription,
+            questionObj: currentQuestion,
+            userAnswer: answerText.trim()
+          })
+        });
 
-      if (!response.ok) {
-        throw new Error('Could not evaluate response from the server.');
+        if (response.status === 404 || response.status === 405) {
+          throw new Error('DEPLOYMENT_STATIC_BACKEND_MISSING');
+        }
+
+        if (!response.ok) {
+          throw new Error('Could not evaluate response from the server.');
+        }
+
+        dataObj = await response.json() as QuestionEvaluation;
       }
 
-      const dataObj = await response.json() as QuestionEvaluation;
       setEvaluation(dataObj);
 
       // Save answer and evaluation locally
@@ -193,7 +208,11 @@ export default function InterviewScreen({ setup, questions, onFinish, onRestart 
       setEvaluations(prev => ({ ...prev, [currentQuestion.id]: dataObj }));
 
     } catch (err: any) {
-      alert("Error evaluating response: " + err.message);
+      if (err.message === 'DEPLOYMENT_STATIC_BACKEND_MISSING') {
+        alert("This static client deployment requires a Gemini API Key to function. Please quit the session and enter an API Key in the setup dashboard config bar to evaluate answers!");
+      } else {
+        alert("Error evaluating response: " + err.message);
+      }
     } finally {
       setIsEvaluating(false);
     }
