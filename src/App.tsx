@@ -1,9 +1,8 @@
 import { useState } from 'react';
 import { SetupScreen, InterviewScreen, SummaryScreen } from './components';
 import { InterviewSetup, Question, QuestionEvaluation } from './types';
-import { BrainCircuit, Loader2, Sparkles, AlertCircle, RefreshCw, Key } from 'lucide-react';
+import { BrainCircuit, Loader2, Sparkles, AlertCircle, RefreshCw } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { hasClientApiKey, clientGenerateQuestions, clientSummarizeSession } from './lib/geminiFallback';
 
 export default function App() {
   const [status, setStatus] = useState<'setup' | 'interviewing' | 'completed'>('setup');
@@ -27,28 +26,18 @@ export default function App() {
     setSetup(setupParams);
     
     try {
-      let data;
-      // If we have VITE environment variable or cached key, run browser direct-fetching automatically
-      if (hasClientApiKey()) {
-        data = await clientGenerateQuestions(setupParams);
-      } else {
-        const response = await fetch('/api/interview/generate-questions', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(setupParams),
-        });
+      const response = await fetch('/api/interview/generate-questions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(setupParams),
+      });
 
-        if (response.status === 404 || response.status === 405) {
-          throw new Error('DEPLOYMENT_STATIC_BACKEND_MISSING');
-        }
-
-        if (!response.ok) {
-          const errorText = await response.text();
-          throw new Error(errorText || 'Server failed to curate custom questions.');
-        }
-
-        data = await response.json();
+      if (!response.ok) {
+        const errorText = await response.text();
+        throw new Error(errorText || 'Server failed to curate custom questions.');
       }
+
+      const data = await response.json();
 
       if (!data.questions || data.questions.length === 0) {
         throw new Error('AI was unable to generate a valid script. Please simplify or review your Job Description.');
@@ -60,11 +49,7 @@ export default function App() {
       setStatus('interviewing');
     } catch (err: any) {
       console.error(err);
-      if (err.message === 'DEPLOYMENT_STATIC_BACKEND_MISSING') {
-        setErrorMessage('STATIC_DEPLOYMENT_DETECTED');
-      } else {
-        setErrorMessage(err.message || 'An unexpected networking issue occurred while creating the script.');
-      }
+      setErrorMessage(err.message || 'An unexpected networking issue occurred while creating the script.');
     } finally {
       setIsLoading(false);
     }
@@ -82,52 +67,33 @@ export default function App() {
     setEvaluations(finalEvaluations);
 
     try {
-      let data;
-      if (hasClientApiKey()) {
-        data = await clientSummarizeSession({
-          setup: setup!,
+      const response = await fetch('/api/interview/summarize', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          setup,
           questions,
           answers: finalAnswers,
           evaluations: finalEvaluations,
-        });
-      } else {
-        const response = await fetch('/api/interview/summarize', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            setup,
-            questions,
-            answers: finalAnswers,
-            evaluations: finalEvaluations,
-          }),
-        });
+        }),
+      });
 
-        if (response.status === 404 || response.status === 405) {
-          throw new Error('DEPLOYMENT_STATIC_BACKEND_MISSING');
-        }
-
-        if (!response.ok) {
-          throw new Error('Failed to summarize mock session history from server.');
-        }
-
-        data = await response.json();
+      if (!response.ok) {
+        throw new Error('Failed to summarize mock session history from server.');
       }
 
+      const data = await response.json();
       setOverallScore(data.overallScore || 0);
       setOverallFeedback(data.overallFeedback || 'Assessment summary completed by system recruiter.');
       setStatus('completed');
     } catch (err: any) {
       console.error(err);
-      if (err.message === 'DEPLOYMENT_STATIC_BACKEND_MISSING') {
-        setErrorMessage('STATIC_DEPLOYMENT_DETECTED');
-      } else {
-        // Fallback fallback weighted score synthesis if summaries fail
-        const scoreArr = Object.values(finalEvaluations).map((e) => e.score);
-        const avgScore = scoreArr.length > 0 ? Math.round(scoreArr.reduce((a, b) => a + b, 0) / scoreArr.length) : 50;
-        setOverallScore(avgScore);
-        setOverallFeedback('Synthesizing error encountered: Here is a local scoring summary aggregated from your individual answered questions.');
-        setStatus('completed');
-      }
+      // Fallback fallback weighted score synthesis if summaries fail
+      const scoreArr = Object.values(finalEvaluations).map((e) => e.score);
+      const avgScore = scoreArr.length > 0 ? Math.round(scoreArr.reduce((a, b) => a + b, 0) / scoreArr.length) : 50;
+      setOverallScore(avgScore);
+      setOverallFeedback('Synthesizing error encountered: Here is a local scoring summary aggregated from your individual answered questions.');
+      setStatus('completed');
     } finally {
       setIsLoading(false);
     }
@@ -181,58 +147,19 @@ export default function App() {
         {/* Dynamic Global Notifications */}
         {errorMessage && (
           <div className="max-w-4xl mx-auto px-4 mb-6">
-            {errorMessage === 'STATIC_DEPLOYMENT_DETECTED' ? (
-              <div id="static-deployment-notice" className="p-5 bg-amber-50 border border-amber-300 rounded-2xl text-slate-800 text-sm flex flex-col sm:flex-row items-start gap-4">
-                <div className="p-3 bg-amber-505 bg-amber-500 text-white rounded-xl shrink-0">
-                  <AlertCircle className="w-6 h-6 text-white" />
-                </div>
-                <div className="flex-grow">
-                  <span className="font-bold text-base text-slate-900 block mb-1">
-                    Static Hosting / Cloudflare Environment Detected!
-                  </span> 
-                  <p className="text-sm text-slate-600 leading-relaxed mb-3">
-                    This interview preparation tool is running as a static site. The custom Express backend is not alive on your Cloudflare instance, meaning backend API requests are responding with 405 (Method Not Allowed).
-                  </p>
-                  <p className="font-semibold text-sm text-slate-800 block mb-2">
-                    To resolve this and prepare your custom mock interview:
-                  </p>
-                  <ol className="list-decimal pl-5 space-y-1.5 text-slate-600 text-xs mb-4">
-                    <li><strong>Enter your key below:</strong> Scroll down and paste your personal Gemini API Key in the yellow <span className="font-semibold text-amber-800">Deployment Config</span> panel. It is saved completely locally in your browser!</li>
-                    <li><strong>Continuous deployment fix:</strong> Provide <code>VITE_GEMINI_API_KEY</code> within your Cloudflare Pages Dashboard environment variables so it runs automatically.</li>
-                  </ol>
-                  <div className="flex gap-2">
-                    <button 
-                      id="dismiss-static-notice-btn"
-                      onClick={() => setErrorMessage(null)} 
-                      className="text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 py-2.5 px-4 rounded-xl transition-colors shrink-0 cursor-pointer"
-                    >
-                      Configure API Key Below
-                    </button>
-                    <button 
-                      id="reset-static-system-btn"
-                      onClick={handleRestart} 
-                      className="text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 py-2.5 px-4 rounded-xl transition-colors shrink-0 cursor-pointer"
-                    >
-                      Reset Setup
-                    </button>
-                  </div>
-                </div>
+            <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-sm flex items-start gap-3">
+              <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+              <div className="flex-1">
+                <span className="font-bold">IntervAI System Notice:</span> {errorMessage}
               </div>
-            ) : (
-              <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-sm flex items-start gap-3 w-full">
-                <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
-                <div className="flex-1">
-                  <span className="font-bold">IntervAI System Notice:</span> {errorMessage}
-                </div>
-                <button 
-                  onClick={handleRestart} 
-                  className="text-xs font-bold text-rose-700 bg-rose-100 hover:bg-rose-200 py-1 px-3 rounded-lg transition-colors flex items-center gap-1.5"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  Reset System
-                </button>
-              </div>
-            )}
+              <button 
+                onClick={handleRestart} 
+                className="text-xs font-bold text-rose-700 bg-rose-100 hover:bg-rose-200 py-1 px-3 rounded-lg transition-colors flex items-center gap-1.5"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Reset System
+              </button>
+            </div>
           </div>
         )}
 
