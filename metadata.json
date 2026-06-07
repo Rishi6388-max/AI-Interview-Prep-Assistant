@@ -1,0 +1,6 @@
+{
+  "name": "AI Interview Prep Assistant",
+  "description": "An interactive full-stack AI interview prep assistant that generates questions from job descriptions, conducts voice-based mock interviews, and evaluates responses with scores and constructive feedback.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
